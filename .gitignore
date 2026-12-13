@@ -49,3 +49,5 @@ Thumbs.db
 # Secrets
 *.pem
 *.key
+# Production quotation data and customer documents
+Saved Quotations/
