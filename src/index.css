@@ -130,8 +130,9 @@ button {
 }
 
 .brand-subtitle {
-  font-size: 0.75rem;
-  color: var(--text-muted);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #ffffff;
 }
 
 .app-nav {
@@ -2176,6 +2177,7 @@ button {
 
 /* Prevent elements from breaking across pages in PDF */
 .doc-payment-terms,
+.wedding-payment-terms,
 .doc-service-item,
 .doc-financials,
 .doc-team-section,
@@ -2184,4 +2186,161 @@ button {
 .doc-team-card {
   page-break-inside: avoid !important;
   break-inside: avoid !important;
+}
+
+/* ── Terms & Conditions Form Editor Styles ── */
+.terms-form-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.terms-header-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.terms-view-switcher {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.terms-view-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.terms-pill-tabs {
+  display: inline-flex;
+  background: var(--bg-input);
+  padding: 0.2rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  gap: 0.2rem;
+}
+
+.terms-pill-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border-radius: 4px;
+  color: var(--text-muted);
+  background: transparent;
+  transition: all 0.15s ease;
+}
+
+.terms-pill-tab:hover {
+  color: var(--text-main);
+}
+
+.terms-pill-tab.active {
+  background: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+.terms-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.terms-item-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 0.4rem 0.6rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.terms-item-row:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+}
+
+.terms-num-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.25), rgba(37, 99, 235, 0.35));
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  color: #93c5fd;
+  font-size: 0.72rem;
+  font-weight: 700;
+  flex-shrink: 0;
+  letter-spacing: 0.02em;
+}
+
+.terms-item-input {
+  background: transparent !important;
+  border: none !important;
+  padding: 0.35rem 0.5rem !important;
+  font-size: 0.88rem !important;
+  box-shadow: none !important;
+}
+
+.terms-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.terms-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+
+.terms-icon-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-main);
+  border-color: var(--border-color);
+}
+
+.terms-icon-btn.danger:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.15);
+  color: var(--accent-rose);
+  border-color: rgba(244, 63, 94, 0.3);
+}
+
+.terms-icon-btn:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+.terms-note-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.terms-note-icon {
+  position: absolute;
+  left: 0.85rem;
+  color: var(--accent-emerald);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
 }

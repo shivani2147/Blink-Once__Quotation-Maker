@@ -7,7 +7,18 @@ const formatIssuedDate = (dateValue) => {
   return `${String(date.getDate()).padStart(2, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${date.getFullYear()}`;
 };
 
-export default function QuotationPreview({ company, details, services, team, currency, theme, setTheme, visibility, servicesMode, paidAmount = 0 }) {
+export default function QuotationPreview({ company, details, services, team, currency, theme, setTheme, visibility, servicesMode, paidAmount = 0, terms = {} }) {
+
+  const termsTitle = terms?.title || 'Payment Terms & Notes';
+  const termsItems = Array.isArray(terms?.items) && terms.items.length > 0
+    ? terms.items.filter(item => typeof item === 'string' && item.trim().length > 0)
+    : [
+        'Booking amount - 30%',
+        'Second installment - 30% on or before event',
+        '30% before final day of shooting (in cash/G-Pay)',
+        'Final payment - balance 10% on photo & video delivery'
+      ];
+  const termsNote = terms?.note !== undefined ? terms.note : 'You can make the payment via GPay / PhonePe - 9819616209';
 
   // Calculate Totals
   const subtotal = services.reduce((acc, item) => {
@@ -194,7 +205,7 @@ export default function QuotationPreview({ company, details, services, team, cur
               <thead>
                 <tr>
                   <th style={{ width: servicesMode === 'simple' ? '75%' : '50%' }}>Service Description</th>
-                  {servicesMode !== 'simple' && <th style={{ width: '15%', textAlign: 'center' }}>Qty / Hrs</th>}
+                  {servicesMode !== 'simple' && <th style={{ width: '15%', textAlign: 'center' }}>Qty</th>}
                   {servicesMode !== 'simple' && <th style={{ width: '20%', textAlign: 'right' }}>Rate ({currency})</th>}
                   <th style={{ width: servicesMode === 'simple' ? '25%' : '15%', textAlign: 'right' }}>Amount ({currency})</th>
                 </tr>
@@ -213,11 +224,11 @@ export default function QuotationPreview({ company, details, services, team, cur
                       {servicesMode !== 'simple' && <td style={{ textAlign: 'center' }}>{qty}</td>}
                       {servicesMode !== 'simple' && (
                         <td style={{ textAlign: 'right' }}>
-                          {currency}{rate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {currency}{rate.toLocaleString()}
                         </td>
                       )}
                       <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                        {currency}{itemTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {currency}{itemTotal.toLocaleString()}
                       </td>
                     </tr>
                   );
@@ -232,21 +243,25 @@ export default function QuotationPreview({ company, details, services, team, cur
               {visibility.taxRow && totalTax > 0 && (
                 <div className="doc-total-row">
                   <span>Estimated Tax / VAT:</span>
-                  <span>{currency}{totalTax.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span>{currency}{totalTax.toLocaleString()}</span>
                 </div>
               )}
               <div className="doc-total-row grand-total">
                 <span>Total Amount:</span>
-                <span>{currency}{grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span>{currency}{grandTotal.toLocaleString()}</span>
               </div>
-              <div className="doc-total-row">
-                <span>Paid Amount:</span>
-                <span>{currency}{Number(paidAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-              </div>
-              <div className="doc-total-row balance-due">
-                <span>Balance Due:</span>
-                <span>{currency}{balanceDue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-              </div>
+              {visibility.paidAmount !== false && (
+                <>
+                  <div className="doc-total-row">
+                    <span>Paid Amount:</span>
+                    <span>{currency}{Number(paidAmount || 0).toLocaleString()}</span>
+                  </div>
+                  <div className="doc-total-row balance-due">
+                    <span>Balance Due:</span>
+                    <span>{currency}{balanceDue.toLocaleString()}</span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -274,14 +289,15 @@ export default function QuotationPreview({ company, details, services, team, cur
             <div className="doc-payment-terms">
               <div className="doc-payment-icon"><CalendarDays size={25} /></div>
               <div className="doc-payment-content">
-                <div className="doc-terms-heading">Payment Terms & Notes</div>
+                <div className="doc-terms-heading">{termsTitle}</div>
                 <div className="doc-payment-list">
-                  <div><span>01</span> Booking amount - 30%</div>
-                  <div><span>02</span> Second installment - 30% on or before event</div>
-                  <div><span>03</span> 30% before final day of shooting (in cash/G-Pay)</div>
-                  <div><span>04</span> Final payment - balance 10% on photo & video delivery</div>
+                  {termsItems.map((item, idx) => (
+                    <div key={idx}><span>{String(idx + 1).padStart(2, '0')}</span> {item}</div>
+                  ))}
                 </div>
-                <div className="doc-payment-contact"><PhoneCall size={12} /> You can make the payment via GPay / PhonePe - 9819616209</div>
+                {termsNote && termsNote.trim() && (
+                  <div className="doc-payment-contact"><PhoneCall size={12} /> {termsNote}</div>
+                )}
               </div>
             </div>
           )}

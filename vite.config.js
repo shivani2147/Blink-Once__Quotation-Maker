@@ -95,7 +95,7 @@ function savePdfPlugin() {
             if (fs.existsSync(filePath)) {
               res.statusCode = 200;
               res.setHeader('Content-Type', 'application/pdf');
-              res.setHeader('Content-Disposition', `inline; filename="${decodedFilename}"`);
+              res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(decodedFilename)}`);
               fs.createReadStream(filePath).pipe(res);
             } else {
               res.statusCode = 404;
@@ -145,6 +145,66 @@ function savePdfPlugin() {
               res.end(JSON.stringify({ success: false, error: err.message }));
             }
           });
+        } else {
+          next();
+        }
+      });
+
+      server.middlewares.use('/api/save-quotations-data', (req, res, next) => {
+        if (req.method === 'POST') {
+          let body = '';
+          req.on('data', chunk => { body += chunk.toString(); });
+          req.on('end', () => {
+            try {
+              const { category, data } = JSON.parse(body);
+              const targetDir = path.join(process.cwd(), 'Saved Quotations', category);
+              if (!fs.existsSync(targetDir)) {
+                fs.mkdirSync(targetDir, { recursive: true });
+              }
+              const targetFile = path.join(targetDir, 'quotations_data.json');
+              fs.writeFileSync(targetFile, JSON.stringify(data, null, 2));
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true }));
+            } catch (err) {
+              console.error('Error saving data:', err);
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+          });
+        } else {
+          next();
+        }
+      });
+
+      server.middlewares.use('/api/get-quotations-data', (req, res, next) => {
+        if (req.method === 'GET') {
+          try {
+            const url = new URL(req.url, `http://${req.headers.host}`);
+            const category = url.searchParams.get('category');
+            if (!category) {
+              res.statusCode = 400;
+              res.end('Missing category');
+              return;
+            }
+            const targetFile = path.join(process.cwd(), 'Saved Quotations', decodeURIComponent(category), 'quotations_data.json');
+            if (fs.existsSync(targetFile)) {
+              const data = fs.readFileSync(targetFile, 'utf-8');
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, data: JSON.parse(data) }));
+            } else {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, data: [] }));
+            }
+          } catch (err) {
+            console.error('Error getting data:', err);
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, error: err.message }));
+          }
         } else {
           next();
         }

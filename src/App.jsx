@@ -6,6 +6,7 @@ import TeamForm from './components/TeamForm';
 import QuotationPreview from './components/QuotationPreview';
 import WeddingQuotationPreview from './components/WeddingQuotationPreview';
 import ProformaInvoicePreview from './components/ProformaInvoicePreview';
+import TermsForm, { getInitialTerms, DEFAULT_WEDDING_TERMS, DEFAULT_CORPORATE_TERMS } from './components/TermsForm';
 import { downloadQuotationPDF } from './utils/pdfExport';
 import defaultLogo from '../Image/_Logo_.png';
 import proformaLogo from '../Image/Only logo.png';
@@ -88,7 +89,7 @@ export default function App() {
     logoSvg: '',
     logoUrl: mode === 'proforma' ? proformaLogo : defaultLogo,
     name: 'Blink Once Solutions',
-    phone: '+91 79777 05652',
+    phone: mode === 'proforma' ? '+91 98196 16020' : '+91 79777 05652',
     email: 'blinkoncedigital@gmail.com',
     address: 'Omkar Indrapuri, Kanyapada, Gokuldham, Goregaon (E), Mumbai - 400063',
     gstNo: '27DCYPS0516J1ZY',
@@ -99,7 +100,7 @@ export default function App() {
   });
 
   const getInitialDetails = (mode) => ({
-    quoteTitle: mode === 'proforma' ? 'Proforma Invoice' : 'Booking Receipt',
+    quoteTitle: mode === 'proforma' ? 'Tax Invoice' : 'Booking Receipt',
     paymentTerms: 'Advance Paid',
     quotationRef: 'Special August Offer',
     clientName: '',
@@ -121,9 +122,20 @@ export default function App() {
   // 2. Input Fields
   const [details, setDetails] = useState(() => getInitialDetails(initialRoute.mode));
 
-  const getInitialServices = (mode) => [
-    { id: 1, name: '', description: mode === 'wedding' ? 'Photo, Video, Candid & Cinimatic' : '', quantity: '', rate: 0, tax: 0, discount: 0, date: '', timing: '', team: mode === 'wedding' ? '6 Professionals' : '' }
-  ];
+  const getInitialServices = (mode) => {
+    if (mode === 'proforma') {
+      return [
+        { id: 1, name: 'Date :', description: '', quantity: '', rate: 0, tax: 0, discount: 0, date: '', timing: '', team: '' },
+        { id: 2, name: '', description: '', quantity: '', rate: 0, tax: 0, discount: 0, date: '', timing: '', team: '' },
+        { id: 3, name: 'Venue :', description: '', quantity: '', rate: 0, tax: 0, discount: 0, date: '', timing: '', team: '' },
+        { id: 4, name: '', description: '', quantity: '', rate: 0, tax: 0, discount: 0, date: '', timing: '', team: '' },
+        { id: 5, name: 'Requirements :', description: '', quantity: '', rate: 0, tax: 0, discount: 0, date: '', timing: '', team: '' }
+      ];
+    }
+    return [
+      { id: 1, name: '', description: mode === 'wedding' ? 'Photo, Video, Candid & Cinimatic' : '', quantity: '', rate: 0, tax: 0, discount: 0, date: '', timing: '', team: mode === 'wedding' ? '6 Professionals' : '' }
+    ];
+  };
 
   // 3. Services Table — starts with one blank row
   const [services, setServices] = useState(() => getInitialServices(initialRoute.mode));
@@ -159,6 +171,7 @@ export default function App() {
     taxRow: true,
     teamSection: true,
     termsSection: true,
+    paymentTerms: true,
     bankDetails: true,
     priceCol: true,
     colDate: true,
@@ -166,6 +179,7 @@ export default function App() {
     colTiming: false,
     colServices: true,
     colTeam: true,
+    paidAmount: true,
   });
 
   const toggleVisibility = (key) => {
@@ -177,6 +191,7 @@ export default function App() {
   const [theme, setTheme] = useState('navy');
   const [paidAmount, setPaidAmount] = useState('');
   const [packageTotal, setPackageTotal] = useState('');
+  const [terms, setTerms] = useState(() => getInitialTerms(initialRoute.mode));
 
   const [isDone, setIsDone] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -214,7 +229,7 @@ export default function App() {
   }, []);
 
   React.useEffect(() => {
-    if (!quotationMode || activeView !== 'saved') return;
+    if (!quotationMode) return;
     fetch(`/api/list-pdfs?category=${encodeURIComponent(quotationMode)}`)
       .then(res => res.json())
       .then(data => {
@@ -223,7 +238,7 @@ export default function App() {
         }
       })
       .catch(err => console.error("Error fetching PDFs:", err));
-  }, [quotationMode, activeView]);
+  }, [quotationMode]);
 
   React.useEffect(() => {
     if (!quotationMode) return;
@@ -235,20 +250,39 @@ export default function App() {
       setSavedQuotations([]);
     }
     setSelectedQuotationId(null);
+
+    fetch(`/api/get-quotations-data?category=${encodeURIComponent(quotationMode)}`)
+      .then(res => res.json())
+      .then(result => {
+        if (result.success && result.data && Array.isArray(result.data)) {
+          if (result.data.length > 0) {
+            setSavedQuotations(result.data);
+            localStorage.setItem(savedStorageKey, JSON.stringify(result.data));
+          }
+        }
+      })
+      .catch(e => console.error('Failed to fetch from backend', e));
   }, [quotationMode, savedStorageKey]);
 
   const saveQuotation = () => {
     const quotation = {
       id: details.quoteId || `QT-${Date.now()}`,
       savedAt: new Date().toISOString(),
-      company, details, services, team, currency, theme, visibility, servicesMode, paidAmount, packageTotal
-      , quotationMode
+      company, details, services, team, currency, theme, visibility, servicesMode, paidAmount, packageTotal,
+      terms,
+      quotationMode
     };
     updateQuotationSequence(quotation.id);
     const nextQuotations = [quotation, ...savedQuotations.filter(item => item.id !== quotation.id)];
     setSavedQuotations(nextQuotations);
     localStorage.setItem(savedStorageKey, JSON.stringify(nextQuotations));
     setSelectedQuotationId(quotation.id);
+
+    fetch('/api/save-quotations-data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category: quotationMode, data: nextQuotations })
+    }).catch(e => console.error('Failed to sync to backend', e));
   };
 
   const deleteExternalPdf = async (filename) => {
@@ -282,7 +316,8 @@ export default function App() {
     setTheme(quotation.theme);
     setPaidAmount(Number(quotation.paidAmount) > 0 ? Number(quotation.paidAmount) : '');
     setPackageTotal(Number(quotation.packageTotal) > 0 ? Number(quotation.packageTotal) : '');
-    setVisibility({ quoteTitle: true, ...quotation.visibility });
+    setVisibility({ quoteTitle: true, paymentTerms: true, paidAmount: true, ...quotation.visibility });
+    setTerms(quotation.terms || quotation.details?.terms || getInitialTerms(quotation.quotationMode || quotationMode));
     setServicesMode(quotation.servicesMode);
     setQuotationMode(quotation.quotationMode || 'corporate');
     setSelectedQuotationId(quotation.id);
@@ -292,7 +327,7 @@ export default function App() {
   };
 
   const renderPreview = (quotation = null) => {
-    const previewProps = quotation || { company, details, services, team, currency, theme, visibility, servicesMode, paidAmount, packageTotal };
+    const previewProps = quotation || { company, details, services, team, currency, theme, visibility, servicesMode, paidAmount, packageTotal, terms };
     if ((quotation?.quotationMode || quotationMode) === 'wedding') return <WeddingQuotationPreview {...previewProps} />;
     if ((quotation?.quotationMode || quotationMode) === 'proforma') return <ProformaInvoicePreview {...previewProps} />;
     return <QuotationPreview {...previewProps} setTheme={quotation ? () => { } : setTheme} />;
@@ -300,7 +335,7 @@ export default function App() {
 
   const renderExternalPdfPreview = (extPdf) => {
     const qMode = quotationMode || 'wedding';
-    
+
     if (qMode === 'wedding') {
       return (
         <div className="wedding-preview-shell">
@@ -309,36 +344,36 @@ export default function App() {
           </div>
           <div className="wedding-preview-container">
             <div className="wedding-paper" style={{ padding: 0, overflow: 'hidden', height: '1100px' }}>
-              <iframe src={`${extPdf.path}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`} style={{width: '100%', height: '100%', border: 'none'}} title="PDF Preview" scrolling="no" />
+              <iframe src={`${extPdf.path}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`} style={{ width: '100%', height: '100%', border: 'none' }} title="PDF Preview" scrolling="no" />
             </div>
           </div>
         </div>
       );
     }
-    
+
     if (qMode === 'proforma') {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', width: '100%' }}>
           <div className="preview-toolbar" style={{ background: 'var(--bg-card)' }}>
-             <span>Proforma Invoice Preview</span>
+            <span>Proforma Invoice Preview</span>
           </div>
           <div style={{ background: '#f8fafc', padding: '2rem', display: 'flex', justifyContent: 'center' }}>
             <div className="pi-doc" style={{ padding: 0, overflow: 'hidden', height: '1100px', width: '794px' }}>
-               <iframe src={`${extPdf.path}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`} style={{width: '100%', height: '100%', border: 'none'}} title="PDF Preview" scrolling="no" />
+              <iframe src={`${extPdf.path}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`} style={{ width: '100%', height: '100%', border: 'none' }} title="PDF Preview" scrolling="no" />
             </div>
           </div>
         </div>
       );
     }
-    
+
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', width: '100%' }}>
         <div className="preview-toolbar" style={{ background: 'var(--bg-card)' }}>
-           <span>Corporate Quotation Preview</span>
+          <span>Corporate Quotation Preview</span>
         </div>
         <div style={{ background: '#f8fafc', padding: '2rem', display: 'flex', justifyContent: 'center' }}>
           <div className="quotation-document" style={{ padding: 0, overflow: 'hidden', height: '1100px', width: '794px' }}>
-             <iframe src={`${extPdf.path}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`} style={{width: '100%', height: '100%', border: 'none'}} title="PDF Preview" scrolling="no" />
+            <iframe src={`${extPdf.path}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`} style={{ width: '100%', height: '100%', border: 'none' }} title="PDF Preview" scrolling="no" />
           </div>
         </div>
       </div>
@@ -353,6 +388,12 @@ export default function App() {
       setSavedQuotations(nextQuotations);
       localStorage.setItem(savedStorageKey, JSON.stringify(nextQuotations));
       if (selectedQuotationId === quotationId) setSelectedQuotationId(null);
+
+      fetch('/api/save-quotations-data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category: quotationMode, data: nextQuotations })
+      }).catch(e => console.error('Failed to sync to backend', e));
 
       // Revert the sequence number if deleting the most recently generated quotation/invoice
       const match = String(quotationId).match(/^(QT|PI)-\d+-(\d+)$/);
@@ -373,7 +414,7 @@ export default function App() {
           .replace(/[<>:"/\\|?*]+/g, '')
           .replace(/\s+/g, ' ')
           .trim() + '.pdf';
-        
+
         fetch('/api/delete-pdf', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -397,9 +438,9 @@ export default function App() {
       .replace(/[<>:"/\\|?*]+/g, '')
       .replace(/\s+/g, ' ')
       .trim() + '.pdf';
-    
+
     await downloadQuotationPDF('quotation-document', filename, quotationMode);
-    
+
     setIsDownloading(false);
   };
 
@@ -407,11 +448,12 @@ export default function App() {
     if (skipPrompt === true || window.confirm('Clear all fields and start fresh?')) {
       setCompany(getInitialCompany(targetMode));
       setDetails(getInitialDetails(targetMode));
-      setServices(getInitialServices(targetMode).map(s => ({ ...s, id: Date.now() })));
+      setServices(getInitialServices(targetMode).map((s, idx) => ({ ...s, id: Date.now() + idx })));
       setTeam([{ id: Date.now(), name: '', role: '' }]);
       setCurrency('₹');
       setPaidAmount('');
       setPackageTotal('');
+      setTerms(getInitialTerms(targetMode));
       setServicesMode('detailed');
       setVisibility({
         logo: true, companyName: true, companyPhone: true, companyEmail: true, companyAddress: true,
@@ -419,14 +461,26 @@ export default function App() {
         contact: true, invoiceDate: true,
         quoteTitle: true, clientName: true, clientEmail: true, clientAddress: true, clientState: true, clientZipCode: true, clientGstNo: true, quoteId: true, eventName: true, eventTiming: true,
         venue: true, taxRow: true, teamSection: true,
-        termsSection: true, bankDetails: true, priceCol: true,
-        colDate: true, colEvent: true, colTiming: false, colServices: true, colTeam: true
+        termsSection: true, paymentTerms: true, bankDetails: true, priceCol: true,
+        colDate: true, colEvent: true, colTiming: false, colServices: true, colTeam: true,
+        paidAmount: true
       });
       setIsDone(false);
       return true;
     }
     return false;
   };
+
+  const totalSavedCount = React.useMemo(() => {
+    const uniquePdfs = folderPdfs.filter(pdf => {
+      return !savedQuotations.some(q => {
+        const qMode = q.quotationMode || quotationMode;
+        const expected = getPdfFilename(qMode, q.details).replace(/[<>:"/\\|?*]+/g, '').replace(/\s+/g, ' ').trim() + '.pdf';
+        return expected === pdf.name;
+      });
+    });
+    return savedQuotations.length + uniquePdfs.length;
+  }, [savedQuotations, folderPdfs, quotationMode, details]);
 
   if (!quotationMode) {
     return (
@@ -469,9 +523,9 @@ export default function App() {
 
       {/* Top Application Header */}
       <header className="app-header">
-        <div 
-          className="brand-container" 
-          onClick={() => navigate('/')} 
+        <div
+          className="brand-container"
+          onClick={() => navigate('/')}
           style={{ cursor: 'pointer', transition: 'opacity 0.2s' }}
           onMouseOver={(e) => e.currentTarget.style.opacity = '0.8'}
           onMouseOut={(e) => e.currentTarget.style.opacity = '1'}
@@ -482,12 +536,16 @@ export default function App() {
           </div>
           <div>
             <div className="brand-title">Blink Once</div>
-            <div className="brand-subtitle">Quotation Maker</div>
+            <div className="brand-subtitle">
+              {quotationMode === 'corporate' ? 'Corporate Quotation Maker' :
+               quotationMode === 'proforma' ? 'Proforma Bill Maker' :
+               quotationMode === 'wedding' ? 'Wedding Quotation Receipt Maker' : 'Quotation Maker'}
+            </div>
           </div>
         </div>
 
         <nav className="app-nav" aria-label="Application navigation">
-          <button 
+          <button
             className="btn btn-sm btn-primary"
             onClick={() => {
               if (handleResetForm(true)) {
@@ -501,7 +559,7 @@ export default function App() {
           </button>
           <button className={`btn btn-sm ${activeView === 'saved' ? 'btn-primary' : 'btn-outline'}`} onClick={() => navigate(`/${quotationMode}/saved`)}>
             <Archive size={15} /> {quotationMode === 'proforma' ? 'Saved Invoices' : 'Saved Quotations'}
-            {savedQuotations.length > 0 && <span className="nav-count">{savedQuotations.length}</span>}
+            <span className="nav-count">{totalSavedCount}</span>
           </button>
         </nav>
 
@@ -579,9 +637,9 @@ export default function App() {
                   <>
                     {folderPdfs.map((pdf, idx) => {
                       const isMatched = savedQuotations.some(q => {
-                         const qMode = q.quotationMode || quotationMode;
-                         const expected = getPdfFilename(qMode, q.details).replace(/[<>:"/\\|?*]+/g, '').replace(/\s+/g, ' ').trim() + '.pdf';
-                         return expected === pdf.name;
+                        const qMode = q.quotationMode || quotationMode;
+                        const expected = getPdfFilename(qMode, q.details).replace(/[<>:"/\\|?*]+/g, '').replace(/\s+/g, ' ').trim() + '.pdf';
+                        return expected === pdf.name;
                       });
                       if (isMatched) return null;
 
@@ -612,18 +670,18 @@ export default function App() {
                 {(() => {
                   const quotation = savedQuotations.find(item => item.id === selectedQuotationId);
                   if (quotation) return renderPreview(quotation);
-                  
+
                   const extPdf = folderPdfs.find(pdf => pdf.name === selectedQuotationId);
                   if (extPdf) {
                     return renderExternalPdfPreview(extPdf);
                   }
-                  
+
                   const defaultQuotation = savedQuotations[0];
                   if (defaultQuotation) return renderPreview(defaultQuotation);
-                  
+
                   const defaultExtPdf = folderPdfs[0];
                   if (defaultExtPdf) return renderExternalPdfPreview(defaultExtPdf);
-                  
+
                   return null;
                 })()}
               </div>
@@ -693,8 +751,19 @@ export default function App() {
                     </div>
                   </div>
                   <div>
-                    <label className="form-label" htmlFor="wedding-advance-paid">Advance Paid ({currency})</label>
-                    <div className="payment-input-wrap">
+                    <div className="vis-field-row" style={{ marginBottom: '0.35rem' }}>
+                      <label className="form-label" htmlFor="wedding-advance-paid" style={{ marginBottom: 0 }}>Advance Paid ({currency})</label>
+                      <button
+                        type="button"
+                        className={`vis-field-toggle ${visibility.paidAmount !== false ? 'on' : 'off'}`}
+                        onClick={() => toggleVisibility('paidAmount')}
+                        title={visibility.paidAmount !== false ? 'Hide "Advance Paid" on document' : 'Show "Advance Paid" on document'}
+                      >
+                        {visibility.paidAmount !== false ? <Eye size={11} /> : <EyeOff size={11} />}
+                        {visibility.paidAmount !== false ? 'Visible' : 'Hidden'}
+                      </button>
+                    </div>
+                    <div className="payment-input-wrap" style={{ opacity: visibility.paidAmount !== false ? 1 : 0.45, transition: 'opacity 0.2s' }}>
                       <span>{currency}</span>
                       <input
                         id="wedding-advance-paid"
@@ -719,49 +788,16 @@ export default function App() {
               />
             ) : null}
 
-            {/* Document Options: Terms & Signature — not needed for Proforma */}
-            {quotationMode !== 'proforma' && (<div className="glass-card">
-              <div className="section-title">
-                <div className="section-title-left">
-                  <ShieldCheck size={20} />
-                  <span>5. Document Options</span>
-                </div>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
-                {[
-                  { key: 'termsSection', label: 'Terms & Conditions', desc: 'Show payment terms on document' },
-                ].map(({ key, label, desc }) => (
-                  <div
-                    key={key}
-                    style={{
-                      flex: '1 1 200px',
-                      background: 'var(--bg-input)',
-                      border: `1px solid ${visibility[key] ? 'rgba(16,185,129,0.35)' : 'var(--border-color)'}`,
-                      borderRadius: 'var(--radius-md)',
-                      padding: '0.85rem 1rem',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '1rem',
-                      transition: 'border-color 0.2s'
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{label}</div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{desc}</div>
-                    </div>
-                    <button
-                      type="button"
-                      className={`vis-toggle-btn ${visibility[key] ? 'visible' : 'hidden'}`}
-                      onClick={() => toggleVisibility(key)}
-                    >
-                      {visibility[key] ? <Eye size={13} /> : <EyeOff size={13} />}
-                      {visibility[key] ? 'Visible' : 'Hidden'}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
+            {/* 5. Terms & Conditions — not needed for Proforma */}
+            {quotationMode !== 'proforma' && (
+              <TermsForm
+                terms={terms}
+                setTerms={setTerms}
+                visibility={visibility}
+                toggleVisibility={toggleVisibility}
+                quotationMode={quotationMode}
+                defaultTerms={quotationMode === 'corporate' ? DEFAULT_CORPORATE_TERMS : DEFAULT_WEDDING_TERMS}
+              />
             )}
 
             {/* Done Action Button */}

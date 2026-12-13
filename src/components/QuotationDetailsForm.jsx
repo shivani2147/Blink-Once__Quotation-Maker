@@ -218,7 +218,7 @@ export default function QuotationDetailsForm({ details, setDetails, visibility, 
               <div className="form-group">
                 <div className="vis-field-row">
                   <label className="form-label">Payment Terms</label>
-                  <VisToggle isOn={visibility.termsSection} onToggle={() => toggleVisibility('termsSection')} label="Payment Terms" />
+                  <VisToggle isOn={visibility.paymentTerms !== false} onToggle={() => toggleVisibility('paymentTerms')} label="Payment Terms" />
                 </div>
                 <input
                   type="text" className="form-input"

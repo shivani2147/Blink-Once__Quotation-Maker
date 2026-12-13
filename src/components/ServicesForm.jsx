@@ -10,7 +10,21 @@ function VisToggle({ isOn, onToggle, label }) {
       title={isOn ? `Hide "${label}" on document` : `Show "${label}" on document`}
     >
       {isOn ? <Eye size={13} /> : <EyeOff size={13} />}
-      {isOn ? 'Tax Visible' : 'Tax Hidden'}
+      {label === 'Tax Row' ? (isOn ? 'Tax Visible' : 'Tax Hidden') : (isOn ? `${label} Visible` : `${label} Hidden`)}
+    </button>
+  );
+}
+
+function VisFieldToggle({ isOn, onToggle, label }) {
+  return (
+    <button
+      type="button"
+      className={`vis-field-toggle ${isOn ? 'on' : 'off'}`}
+      onClick={onToggle}
+      title={isOn ? `Hide "${label}" on document` : `Show "${label}" on document`}
+    >
+      {isOn ? <Eye size={11} /> : <EyeOff size={11} />}
+      {isOn ? 'Visible' : 'Hidden'}
     </button>
   );
 }
@@ -164,7 +178,7 @@ export default function ServicesForm({ details, setDetails, services, setService
                 </>
               ) : <th style={{ width: effectiveServicesMode === 'simple' ? '70%' : '30%' }}>Service Name / Description</th>}
               {!isWedding && <>
-                {effectiveServicesMode === 'detailed' && <th style={{ width: '12%' }}>Qty / Hrs</th>}
+                {effectiveServicesMode === 'detailed' && <th style={{ width: '12%' }}>Qty</th>}
                 {effectiveServicesMode === 'detailed' && (quotationMode !== 'proforma' || visibility.priceCol) && <th style={{ width: '18%' }}>{quotationMode === 'proforma' ? 'Price' : 'Rate'} ({currency})</th>}
                 {effectiveServicesMode === 'detailed' && visibility.taxRow && quotationMode !== 'proforma' && <th style={{ width: '12%' }}>Tax (%)</th>}
                 <th style={{ width: effectiveServicesMode === 'simple' ? '23%' : '18%', textAlign: 'right' }}>{quotationMode === 'proforma' ? 'Total' : 'Amount'} ({currency})</th>
@@ -213,7 +227,7 @@ export default function ServicesForm({ details, setDetails, services, setService
                       </td>
                       {(quotationMode !== 'proforma' || visibility.priceCol) && (
                         <td>
-                          <input type="number" min="0" step={quotationMode === 'proforma' ? "1" : "0.01"} className="form-input" value={Number(item.rate) > 0 ? (quotationMode === 'proforma' ? item.rate : Number(item.rate).toFixed(2)) : ''} 
+                          <input type="number" min="0" step={quotationMode === 'proforma' || quotationMode === 'corporate' ? "1" : "0.01"} className="form-input" value={Number(item.rate) > 0 ? (quotationMode === 'proforma' || quotationMode === 'corporate' ? item.rate : Number(item.rate).toFixed(2)) : ''} 
                             onChange={(e) => handleRowChange(item.id, 'rate', e.target.value)} />
                         </td>
                       )}
@@ -235,16 +249,16 @@ export default function ServicesForm({ details, setDetails, services, setService
                             />
                           </div>
                         ) : (
-                          <>{currency}{rowAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>
+                          <>{currency}{quotationMode === 'corporate' ? rowAmount.toLocaleString() : rowAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>
                         )}
                       </td>
                     </>
                   ) : (
                     <td style={{ textAlign: 'right', verticalAlign: 'middle' }}>
                       <input 
-                        type="number" min="0" step="0.01" className="form-input" 
+                        type="number" min="0" step={quotationMode === 'corporate' ? "1" : "0.01"} className="form-input" 
                         style={{ textAlign: 'right', fontWeight: '600' }} 
-                        value={Number(item.rate) > 0 ? Number(item.rate).toFixed(2) : ''} 
+                        value={Number(item.rate) > 0 ? (quotationMode === 'corporate' ? item.rate : Number(item.rate).toFixed(2)) : ''} 
                         onChange={(e) => handleSimpleAmountChange(item.id, e.target.value)} 
                         placeholder=""
                       />
@@ -324,14 +338,21 @@ export default function ServicesForm({ details, setDetails, services, setService
 
       {!isWedding && quotationMode !== 'proforma' && (
         <div className="payment-input-row">
-          <label className="form-label" htmlFor="paid-amount">Paid Amount ({currency})</label>
-          <div className="payment-input-wrap">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <label className="form-label" htmlFor="paid-amount" style={{ marginBottom: 0 }}>Paid Amount ({currency})</label>
+            <VisFieldToggle
+              isOn={visibility.paidAmount !== false}
+              onToggle={() => toggleVisibility('paidAmount')}
+              label="Paid Amount"
+            />
+          </div>
+          <div className="payment-input-wrap" style={{ opacity: visibility.paidAmount !== false ? 1 : 0.45, transition: 'opacity 0.2s' }}>
             <span>{currency}</span>
             <input
               id="paid-amount"
               type="number"
               min="0"
-              step="0.01"
+              step={quotationMode === 'corporate' ? "1" : "0.01"}
               className="form-input"
               value={paidAmount}
               onChange={(e) => setPaidAmount(e.target.value === '' ? '' : Math.max(0, parseFloat(e.target.value) || 0))}

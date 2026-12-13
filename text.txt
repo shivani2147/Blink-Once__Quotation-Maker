@@ -1,3 +1,17 @@
 To run the code : 
     - venv\Scripts\activate
     - npm run dev
+
+
+
+===============================
+
+SERVER
+
+cd /root/Blink-Once__Quotation-Maker
+git restore .
+git pull origin main
+sudo systemctl restart quotation-maker
+
+Check : 
+sudo systemctl status quotation-maker --no-pager
