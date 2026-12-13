@@ -3,19 +3,37 @@ import react from '@vitejs/plugin-react'
 import fs from 'fs'
 import path from 'path'
 
-function savePdfPlugin() {
-  return {
-    name: 'save-pdf-plugin',
-    configureServer(server) {
+const quotationCategories = new Set(['corporate', 'wedding', 'proforma'])
+const isValidCategory = category => quotationCategories.has(category)
+const isSafeFilename = filename => typeof filename === 'string'
+  && filename.length > 0
+  && filename !== '.'
+  && filename !== '..'
+  && !filename.includes('/')
+  && !filename.includes('\\')
+  && path.basename(filename) === filename
+
+function registerApiMiddleware(server) {
       server.middlewares.use('/api/save-pdf', (req, res, next) => {
         if (req.method === 'POST') {
           const category = req.headers['x-category'] || 'default';
           const filename = req.headers['x-filename'] || 'Quotation.pdf';
-          
-          const decodedCategory = decodeURIComponent(category);
-          const decodedFilename = decodeURIComponent(filename);
+          let decodedFilename;
+          try {
+            decodedFilename = decodeURIComponent(filename);
+          } catch {
+            res.statusCode = 400;
+            res.end('Invalid filename');
+            return;
+          }
 
-          const targetDir = path.join(process.cwd(), 'Saved Quotations', decodedCategory);
+          if (!isValidCategory(category) || !isSafeFilename(decodedFilename) || !decodedFilename.endsWith('.pdf')) {
+            res.statusCode = 400;
+            res.end('Invalid category or filename');
+            return;
+          }
+
+          const targetDir = path.join(process.cwd(), 'Saved Quotations', category);
           
           if (!fs.existsSync(targetDir)) {
             fs.mkdirSync(targetDir, { recursive: true });
@@ -48,8 +66,12 @@ function savePdfPlugin() {
           try {
             const url = new URL(req.url, `http://${req.headers.host}`);
             const category = url.searchParams.get('category') || 'default';
-            const decodedCategory = decodeURIComponent(category);
-            const targetDir = path.join(process.cwd(), 'Saved Quotations', decodedCategory);
+            if (!isValidCategory(category)) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ success: false, error: 'Invalid category' }));
+              return;
+            }
+            const targetDir = path.join(process.cwd(), 'Saved Quotations', category);
             
             let files = [];
             if (fs.existsSync(targetDir)) {
@@ -88,14 +110,18 @@ function savePdfPlugin() {
               return;
             }
 
-            const decodedCategory = decodeURIComponent(category);
-            const decodedFilename = decodeURIComponent(filename);
-            const filePath = path.join(process.cwd(), 'Saved Quotations', decodedCategory, decodedFilename);
+            if (!isValidCategory(category) || !isSafeFilename(filename) || !filename.endsWith('.pdf')) {
+              res.statusCode = 400;
+              res.end('Invalid category or filename');
+              return;
+            }
+
+            const filePath = path.join(process.cwd(), 'Saved Quotations', category, filename);
 
             if (fs.existsSync(filePath)) {
               res.statusCode = 200;
               res.setHeader('Content-Type', 'application/pdf');
-              res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(decodedFilename)}`);
+              res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(filename)}`);
               fs.createReadStream(filePath).pipe(res);
             } else {
               res.statusCode = 404;
@@ -120,6 +146,12 @@ function savePdfPlugin() {
           req.on('end', () => {
             try {
               const { category, filename } = JSON.parse(body);
+              if (!isValidCategory(category) || !isSafeFilename(filename) || !filename.endsWith('.pdf')) {
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, error: 'Invalid category or filename' }));
+                return;
+              }
               const sourceDir = path.join(process.cwd(), 'Saved Quotations', category);
               const sourceFile = path.join(sourceDir, filename);
 
@@ -156,18 +188,85 @@ function savePdfPlugin() {
           req.on('data', chunk => { body += chunk.toString(); });
           req.on('end', () => {
             try {
-              const { category, data } = JSON.parse(body);
+              const { category, data, quotation, overwrite } = JSON.parse(body);
+              if (!isValidCategory(category)) {
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, error: 'Invalid category' }));
+                return;
+              }
               const targetDir = path.join(process.cwd(), 'Saved Quotations', category);
               if (!fs.existsSync(targetDir)) {
                 fs.mkdirSync(targetDir, { recursive: true });
               }
               const targetFile = path.join(targetDir, 'quotations_data.json');
-              fs.writeFileSync(targetFile, JSON.stringify(data, null, 2));
+              const existing = fs.existsSync(targetFile)
+                ? JSON.parse(fs.readFileSync(targetFile, 'utf-8'))
+                : [];
+              const quotations = Array.isArray(existing) ? existing : [];
+
+              if (quotation && quotation.id) {
+                const index = quotations.findIndex(item => item.id === quotation.id);
+                if (index >= 0 && !overwrite) {
+                  res.statusCode = 409;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ success: false, error: 'A bill with this ID already exists. Refresh and use a different bill number.' }));
+                  return;
+                }
+                if (index >= 0) quotations[index] = quotation;
+                else quotations.unshift(quotation);
+              } else if (Array.isArray(data)) {
+                const existingIds = new Set(quotations.map(item => item.id));
+                quotations.push(...data.filter(item => item && item.id && !existingIds.has(item.id)));
+              } else {
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, error: 'Missing quotation data' }));
+                return;
+              }
+
+              fs.writeFileSync(targetFile, JSON.stringify(quotations, null, 2));
               res.statusCode = 200;
               res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ success: true }));
+              res.end(JSON.stringify({ success: true, data: quotations }));
             } catch (err) {
               console.error('Error saving data:', err);
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+          });
+        } else {
+          next();
+        }
+      });
+
+      server.middlewares.use('/api/delete-quotation', (req, res, next) => {
+        if (req.method === 'POST') {
+          let body = '';
+          req.on('data', chunk => { body += chunk.toString(); });
+          req.on('end', () => {
+            try {
+              const { category, id } = JSON.parse(body);
+              if (!isValidCategory(category) || !id) {
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, error: 'Invalid category or missing quotation ID' }));
+                return;
+              }
+
+              const targetFile = path.join(process.cwd(), 'Saved Quotations', category, 'quotations_data.json');
+              const quotations = fs.existsSync(targetFile)
+                ? JSON.parse(fs.readFileSync(targetFile, 'utf-8'))
+                : [];
+              const updated = quotations.filter(item => item.id !== id);
+              fs.writeFileSync(targetFile, JSON.stringify(updated, null, 2));
+
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, data: updated }));
+            } catch (err) {
+              console.error('Error deleting quotation:', err);
               res.statusCode = 500;
               res.setHeader('Content-Type', 'application/json');
               res.end(JSON.stringify({ success: false, error: err.message }));
@@ -183,12 +282,12 @@ function savePdfPlugin() {
           try {
             const url = new URL(req.url, `http://${req.headers.host}`);
             const category = url.searchParams.get('category');
-            if (!category) {
+            if (!isValidCategory(category)) {
               res.statusCode = 400;
-              res.end('Missing category');
+              res.end('Invalid or missing category');
               return;
             }
-            const targetFile = path.join(process.cwd(), 'Saved Quotations', decodeURIComponent(category), 'quotations_data.json');
+            const targetFile = path.join(process.cwd(), 'Saved Quotations', category, 'quotations_data.json');
             if (fs.existsSync(targetFile)) {
               const data = fs.readFileSync(targetFile, 'utf-8');
               res.statusCode = 200;
@@ -209,7 +308,13 @@ function savePdfPlugin() {
           next();
         }
       });
-    }
+}
+
+function savePdfPlugin() {
+  return {
+    name: 'save-pdf-plugin',
+    configureServer: registerApiMiddleware,
+    configurePreviewServer: registerApiMiddleware
   }
 }
 

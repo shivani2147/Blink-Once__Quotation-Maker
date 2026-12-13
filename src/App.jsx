@@ -28,6 +28,14 @@ import {
 const QUOTATION_YEAR = new Date().getFullYear();
 const FIRST_QUOTATION_NUMBER = 201;
 
+const cacheQuotations = (storageKey, quotations) => {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(quotations));
+  } catch (error) {
+    console.error('Failed to cache quotations locally', error);
+  }
+};
+
 const getNextQuotationRef = () => {
   const nextNumber = Number(localStorage.getItem('quotationNextNumber')) || FIRST_QUOTATION_NUMBER;
   return `QT-${QUOTATION_YEAR}-${nextNumber}`;
@@ -198,13 +206,8 @@ export default function App() {
   const [activeView, setActiveView] = useState(initialRoute.view);
   const [quotationMode, setQuotationMode] = useState(initialRoute.mode);
   const savedStorageKey = quotationMode === 'wedding' ? 'savedWeddingQuotations' : (quotationMode === 'proforma' ? 'savedProformaQuotations' : 'savedCorporateQuotations');
-  const [savedQuotations, setSavedQuotations] = useState(() => {
-    try {
-      return [];
-    } catch {
-      return [];
-    }
-  });
+  const [savedQuotations, setSavedQuotations] = useState([]);
+  const [storageError, setStorageError] = useState('');
   const [selectedQuotationId, setSelectedQuotationId] = useState(null);
   const [folderPdfs, setFolderPdfs] = useState([]);
 
@@ -242,29 +245,66 @@ export default function App() {
 
   React.useEffect(() => {
     if (!quotationMode) return;
+
+    let isCurrent = true;
+    setSelectedQuotationId(null);
+    let cachedQuotations = [];
+    let migrationComplete = false;
     try {
       const legacyCorporate = quotationMode === 'corporate' ? localStorage.getItem('savedQuotations') : null;
-      const storedQuotations = localStorage.getItem(savedStorageKey) || legacyCorporate || '[]';
-      setSavedQuotations(JSON.parse(storedQuotations));
-    } catch {
-      setSavedQuotations([]);
+      cachedQuotations = JSON.parse(localStorage.getItem(savedStorageKey) || legacyCorporate || '[]');
+      if (!Array.isArray(cachedQuotations)) cachedQuotations = [];
+      migrationComplete = localStorage.getItem(`savedQuotationsMigrated:${quotationMode}`) === 'true';
+    } catch (error) {
+      console.error('Failed to read cached quotations', error);
     }
-    setSelectedQuotationId(null);
 
-    fetch(`/api/get-quotations-data?category=${encodeURIComponent(quotationMode)}`)
-      .then(res => res.json())
-      .then(result => {
-        if (result.success && result.data && Array.isArray(result.data)) {
-          if (result.data.length > 0) {
-            setSavedQuotations(result.data);
-            localStorage.setItem(savedStorageKey, JSON.stringify(result.data));
-          }
+    const loadQuotations = async () => {
+      try {
+        const response = await fetch(`/api/get-quotations-data?category=${encodeURIComponent(quotationMode)}`);
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.data)) {
+          throw new Error(result.error || `Server returned ${response.status}`);
         }
-      })
-      .catch(e => console.error('Failed to fetch from backend', e));
+
+        let quotations = result.data;
+        if (!migrationComplete && cachedQuotations.length > 0) {
+          const migrationResponse = await fetch('/api/save-quotations-data', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ category: quotationMode, data: cachedQuotations })
+          });
+          const migrationResult = await migrationResponse.json();
+          if (!migrationResponse.ok || !migrationResult.success || !Array.isArray(migrationResult.data)) {
+            throw new Error(migrationResult.error || `Server returned ${migrationResponse.status}`);
+          }
+          quotations = migrationResult.data;
+        }
+
+        if (isCurrent) {
+          setSavedQuotations(quotations);
+          cacheQuotations(savedStorageKey, quotations);
+          try {
+            localStorage.setItem(`savedQuotationsMigrated:${quotationMode}`, 'true');
+          } catch (error) {
+            console.error('Failed to record quotation migration status', error);
+          }
+          setStorageError('');
+        }
+      } catch (error) {
+        console.error('Failed to load quotations from server', error);
+        if (isCurrent) {
+          setSavedQuotations(cachedQuotations);
+          setStorageError('Bills could not be synced with the server. Changes will not be shared across browsers until the connection is restored.');
+        }
+      }
+    };
+
+    loadQuotations();
+    return () => { isCurrent = false; };
   }, [quotationMode, savedStorageKey]);
 
-  const saveQuotation = () => {
+  const saveQuotation = async () => {
     const quotation = {
       id: details.quoteId || `QT-${Date.now()}`,
       savedAt: new Date().toISOString(),
@@ -272,17 +312,25 @@ export default function App() {
       terms,
       quotationMode
     };
-    updateQuotationSequence(quotation.id);
-    const nextQuotations = [quotation, ...savedQuotations.filter(item => item.id !== quotation.id)];
-    setSavedQuotations(nextQuotations);
-    localStorage.setItem(savedStorageKey, JSON.stringify(nextQuotations));
-    setSelectedQuotationId(quotation.id);
-
-    fetch('/api/save-quotations-data', {
+    const response = await fetch('/api/save-quotations-data', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ category: quotationMode, data: nextQuotations })
-    }).catch(e => console.error('Failed to sync to backend', e));
+      body: JSON.stringify({
+        category: quotationMode,
+        quotation,
+        overwrite: selectedQuotationId === quotation.id
+      })
+    });
+    const result = await response.json();
+    if (!response.ok || !result.success || !Array.isArray(result.data)) {
+      throw new Error(result.error || `Server returned ${response.status}`);
+    }
+
+    updateQuotationSequence(quotation.id);
+    setSavedQuotations(result.data);
+    cacheQuotations(savedStorageKey, result.data);
+    setSelectedQuotationId(quotation.id);
+    setStorageError('');
   };
 
   const deleteExternalPdf = async (filename) => {
@@ -380,20 +428,31 @@ export default function App() {
     );
   };
 
-  const deleteQuotation = (quotationId) => {
+  const deleteQuotation = async (quotationId) => {
     if (window.confirm('Are you sure you want to delete this quotation? This action cannot be undone.')) {
       const quotationToDelete = savedQuotations.find(item => item.id === quotationId);
 
-      const nextQuotations = savedQuotations.filter(item => item.id !== quotationId);
-      setSavedQuotations(nextQuotations);
-      localStorage.setItem(savedStorageKey, JSON.stringify(nextQuotations));
-      if (selectedQuotationId === quotationId) setSelectedQuotationId(null);
+      try {
+        const response = await fetch('/api/delete-quotation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ category: quotationMode, id: quotationId })
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.data)) {
+          throw new Error(result.error || `Server returned ${response.status}`);
+        }
 
-      fetch('/api/save-quotations-data', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ category: quotationMode, data: nextQuotations })
-      }).catch(e => console.error('Failed to sync to backend', e));
+        setSavedQuotations(result.data);
+        cacheQuotations(savedStorageKey, result.data);
+        setStorageError('');
+      } catch (error) {
+        console.error('Failed to delete quotation from server', error);
+        setStorageError('This bill could not be deleted from the server. Please try again when the connection is restored.');
+        return;
+      }
+
+      if (selectedQuotationId === quotationId) setSelectedQuotationId(null);
 
       // Revert the sequence number if deleting the most recently generated quotation/invoice
       const match = String(quotationId).match(/^(QT|PI)-\d+-(\d+)$/);
@@ -424,10 +483,15 @@ export default function App() {
     }
   };
 
-  const handleDoneClick = () => {
-    saveQuotation();
-    setIsDone(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const handleDoneClick = async () => {
+    try {
+      await saveQuotation();
+      setIsDone(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (error) {
+      console.error('Failed to save quotation to server', error);
+      setStorageError(`This bill could not be saved to the server: ${error.message}`);
+    }
   };
 
   const handleEditClick = () => setIsDone(false);
@@ -594,6 +658,12 @@ export default function App() {
           ))}
         </div>
       </header>
+
+      {storageError && (
+        <div role="alert" style={{ background: '#fff1f2', color: '#9f1239', padding: '0.75rem 1.25rem', textAlign: 'center' }}>
+          {storageError}
+        </div>
+      )}
 
       {/* Main Workspace Layout */}
       {activeView === 'saved' ? (
